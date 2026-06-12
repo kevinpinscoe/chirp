@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | **Owner** | Kevin P. Inscoe |
-| **Last Updated** | 2026-06-12 (build + install steps added) |
+| **Last Updated** | 2026-06-12 (test results and runner instructions added) |
 | **Last Tested** | 2026-06-12 |
 | **Expected Duration** | Varies by task |
 | **Risk Level** | Low |
@@ -47,7 +47,7 @@ branch in sync with upstream `master`.
 | **Language / Runtime** | Python 3.10+ |
 | **GUI framework** | wxPython 4.x |
 | **Serial comms** | pyserial |
-| **Test runner** | pytest + tox |
+| **Test runner** | pytest 7.1.3 + tox 4.x (installed in `~/.local/share/chirp/venv`) |
 | **Style / types** | flake8, mypy |
 | **Tool versions** | Managed via `mise.toml` |
 | **Credentials / Secrets** | None — no secrets stored in this repo |
@@ -132,23 +132,50 @@ chirpc --list-radios | head -5
 
 **Why:** Verifies the environment is correct and no existing tests are broken before making changes.
 
+`tox` is installed inside the chirp venv. Use the full path or add the venv's
+`bin/` to your PATH before running tox commands.
+
 ```bash
-# Unit tests only (fast)
-tox -e unit
+TBOX=~/.local/share/chirp/venv/bin/tox
 
-# Style checks
-tox -e style
+# Style checks: flake8 + mypy across all source files (~36 seconds)
+$TBOX -e style
 
-# Driver tests (uses all images in tests/images/)
-tox -e fast-driver
+# Unit tests: fast, no hardware needed (~37 seconds)
+$TBOX -e unit
 
-# Full suite
-tox
+# Driver tests — smart mode: only re-runs tests for changed driver modules
+# Skips all driver tests if only non-driver files changed (docs, config, etc.)
+$TBOX -e fast-driver
+
+# Driver tests — full: runs every test against all 358 test images (~10 minutes)
+$TBOX -e driver
+
+# Run a single unit test file
+$TBOX -e unit -- tests/unit/test_bitwise.py
+
+# Run driver tests for one specific radio (by module name)
+$TBOX -e driver -- -k baofeng_uv5r
+
+# Run driver tests against a single image
+CHIRP_TESTIMG="tests/images/Baofeng_UV-5R.img" $TBOX -e driver
 ```
 
-**Expected output:** All environments report `passed` with zero errors.
+**Test suites explained:**
 
-**If this fails:** Check `unit_report.html` or `driver_report.html` in the repo root for details.
+| Suite | What it tests | When to run |
+|---|---|---|
+| `style` | PEP 8 compliance (flake8) and type hints (mypy) | Before every commit |
+| `unit` | Core library logic independent of hardware | Before every commit |
+| `fast-driver` | Driver correctness against test images — skips unaffected drivers | After changing a driver |
+| `driver` | Full driver suite against all 358 test images | Before merging a significant change |
+
+**Expected output:** Each tox environment ends with `OK` and `congratulations :)`.
+HTML reports are written to `unit_report.html` and `driver_report.html` in the repo root.
+
+**If this fails:** Open `unit_report.html` or `driver_report.html` in a browser for
+the full failure detail. For style failures, `cpep8.py` prints the offending line and
+rule; mypy prints the file and line number.
 
 ---
 
@@ -280,3 +307,18 @@ CHIRP_TESTIMG="tests/images/<VENDOR>_<MODEL>.img" CHIRP_DEBUG=y pytest -v tests/
 - **Last game-day test:** 2026-06-12
 - **Next scheduled review:** When syncing a major upstream release
 - **Known drift risks:** Upstream CHIRP may rename base classes or change the `bitwise` DSL between releases — rebase conflicts in driver files are the early warning sign
+
+### Baseline test results — 2026-06-12 (personal branch, Python 3.13.13)
+
+These are the passing results on a clean checkout of the `personal` branch.
+Use them as a reference when evaluating failures after a rebase or driver change.
+
+| Suite | Result | Detail |
+|---|---|---|
+| `style` | ✅ Pass | 245 source files, no issues (flake8 + mypy) |
+| `unit` | ✅ Pass | 485 passed, 12 skipped — 20.6 s |
+| `driver` | ✅ Pass | 13,028 passed, 2,998 skipped, 255 xfailed, 527 xpassed — 620 s |
+
+**xfailed** — tests marked as expected failures that failed as expected (listed in `tests/driver_xfails.yaml`).
+
+**xpassed** — tests marked as expected failures that unexpectedly passed. These are not blocking but indicate a driver may now be more capable than its xfail annotations suggest. Review `tests/driver_xfails.yaml` entries for the affected radio if you see a regression here after a rebase.
