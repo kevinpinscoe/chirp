@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | **Owner** | Kevin P. Inscoe |
-| **Last Updated** | 2026-06-12 |
+| **Last Updated** | 2026-06-12 (build + install steps added) |
 | **Last Tested** | 2026-06-12 |
 | **Expected Duration** | Varies by task |
 | **Risk Level** | Low |
@@ -16,14 +16,15 @@
 ## Purpose
 
 This runbook covers the development workflow for Kevin's personal CHIRP fork.
-It documents environment setup, running tests, adding drivers, and keeping the
-`personal` branch in sync with upstream `master`.
+It documents environment setup, building from source, installing to
+`~/.local/bin`, running tests, adding drivers, and keeping the `personal`
+branch in sync with upstream `master`.
 
 ---
 
 ## When to Use This Runbook
 
-- **Use when:** Setting up the dev environment, running tests, adding a new driver, or syncing with upstream.
+- **Use when:** Setting up the dev environment, building from source, installing to `~/.local/bin`, running tests, adding a new driver, or syncing with upstream.
 - **Do NOT use when:** Filing bugs or PRs against the upstream CHIRP project — see the upstream [PR guidelines](.github/pull_request_template.md) instead.
 
 ---
@@ -33,7 +34,8 @@ It documents environment setup, running tests, adding drivers, and keeping the
 - [ ] Python 3.10 or later installed (`python3 --version`)
 - [ ] `mise` installed (`mise --version`) — see https://mise.jdx.dev/
 - [ ] `git` configured with SSH signing (`git config --global gpg.format` returns `ssh`)
-- [ ] `wxPython` installed if running the GUI (see Stack section)
+- [ ] `wxPython` installed: `sudo dnf install python3-wxpython4`
+- [ ] `~/.local/bin` is on your `PATH` (`echo $PATH | grep -q .local/bin && echo ok`)
 - [ ] Run `mise install && mise doctor` from the repo root before any commit
 
 ---
@@ -64,17 +66,69 @@ cd chirp
 git checkout personal
 mise install
 mise doctor
-pip install -e ".[wx]"
 pip install -r test-requirements.txt
 ```
 
 **Expected output:** `mise doctor` reports no issues; `pip install` completes without errors.
 
-**If this fails:** Confirm `mise` is active in your shell (`eval "$(mise activate zsh)"`). On Fedora, `wxPython` may need to be installed from the system package manager: `sudo dnf install python3-wxpython4`.
+**If this fails:** Confirm `mise` is active in your shell (`eval "$(mise activate zsh)"`).
 
 ---
 
-### Step 2 — Run the test suite
+### Step 2 — Build from source and install to ~/.local/bin
+
+**Why:** Installs the `chirp`, `chirpc`, and `experttune` entry points into
+`~/.local/bin` so they are available system-wide without activating a venv.
+A venv with `--system-site-packages` is used so the system-installed
+`python3-wxpython4` package is visible without duplicating it.
+
+```bash
+# 1. Install wxPython from the system package manager (Fedora)
+sudo dnf install python3-wxpython4
+
+# 2. Create a venv that can see the system wxPython
+python3 -m venv --system-site-packages ~/.local/share/chirp/venv
+
+# 3. Verify wxPython is visible inside the venv
+~/.local/share/chirp/venv/bin/python -c "import wx; print(wx.__version__)"
+
+# 4. Install CHIRP as an editable package into the venv
+#    (editable means changes in the repo take effect immediately)
+~/.local/share/chirp/venv/bin/pip install -e /path/to/chirp
+
+# 5. Symlink the entry points into ~/.local/bin
+ln -sf ~/.local/share/chirp/venv/bin/chirp      ~/.local/bin/chirp
+ln -sf ~/.local/share/chirp/venv/bin/chirpc     ~/.local/bin/chirpc
+ln -sf ~/.local/share/chirp/venv/bin/experttune ~/.local/bin/experttune
+```
+
+**Expected output:** Step 3 prints `4.2.2` (or the installed wx version); step 4
+ends with `Successfully installed chirp`; step 5 produces no output.
+
+**Verify the install:**
+
+```bash
+ls -la ~/.local/bin/chirp*
+chirpc --list-radios | head -5
+```
+
+**Notes:**
+- The venv lives at `~/.local/share/chirp/venv` (outside the repo).
+- The install is editable (`-e`), so editing files under `chirp/drivers/` takes
+  effect immediately without reinstalling.
+- `chirpc` redirects stdout to `~/.chirp/debug.log` when stdin is not a TTY.
+  This is normal CHIRP behavior. Run `chirpc` from an interactive terminal for
+  visible output, or set `CHIRP_TESTENV=1` to suppress the redirect in scripts.
+
+**If this fails:**
+- `No module named wx` inside the venv: confirm `python3-wxpython4` is installed
+  and the venv was created with `--system-site-packages`.
+- `pip install` errors on `lark` or `yattag`: check internet connectivity;
+  both are pure-Python packages with no build dependencies.
+
+---
+
+### Step 3 — Run the test suite
 
 **Why:** Verifies the environment is correct and no existing tests are broken before making changes.
 
@@ -98,7 +152,7 @@ tox
 
 ---
 
-### Step 3 — Add a new driver
+### Step 4 — Add a new driver
 
 **Why:** Standard procedure for adding support for a new radio model.
 
@@ -123,7 +177,7 @@ tox -e style
 
 ---
 
-### Step 4 — Sync personal branch with upstream master
+### Step 5 — Sync personal branch with upstream master
 
 **Why:** Keeps the personal branch current with upstream bug fixes and new drivers.
 
@@ -139,7 +193,7 @@ git rebase origin/master
 
 ---
 
-### Step 5 — Commit and push
+### Step 6 — Commit and push
 
 **Why:** All commits must be SSH-signed per workstation policy.
 
@@ -198,8 +252,11 @@ None.
 
 | Symptom | Likely Cause | Resolution |
 |---|---|---|
-| `wxPython` import error on startup | wxPython not installed | `sudo dnf install python3-wxpython4` or `pip install wxPython` |
-| `No module named chirp` | PYTHONPATH not set | Run from repo root with `python -m chirp.wxui` or install with `pip install -e .` |
+| `wxPython` import error on startup | wxPython not installed | `sudo dnf install python3-wxpython4` |
+| `No module named wx` inside venv | Venv created without `--system-site-packages` | Recreate: `rm -rf ~/.local/share/chirp/venv && python3 -m venv --system-site-packages ~/.local/share/chirp/venv` |
+| `chirpc` produces no output in a script | stdin is not a TTY; CHIRP redirects stdout to `~/.chirp/debug.log` | Set `CHIRP_TESTENV=1` in the script, or check `~/.chirp/debug.log` |
+| `chirpc: command not found` | `~/.local/bin` not on PATH | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` |
+| `No module named chirp` | Entry point symlink broken or venv removed | Reinstall: repeat Step 2 |
 | Driver test fails with `KeyError` | Test image filename doesn't match registered model name | Check `directory.radio_class_id()` output matches the image filename |
 | `mise doctor` reports missing tools | `mise install` not run | `cd chirp && mise install` |
 | Signing error on commit | SSH signing not configured | `git config --global gpg.format ssh && git config --global commit.gpgsign true` |
