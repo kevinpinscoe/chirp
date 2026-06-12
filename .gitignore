@@ -41,3 +41,14 @@ result/
 # for nvim editor
 .nvim.lua
 .DS_Store
+# workstation common ignores
+**/resume.sh
+**/resume.txt
+**/.claude
+**/.claude/settings.local.json
+**/.codex
+**/.trash/
+**/*.swp
+**/Thumbs.db
+**/*.pyo
+**/__pycache__/
