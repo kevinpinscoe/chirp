@@ -1,3 +1,11 @@
+---
+title: RUNBOOK.md — CHIRP Personal Fork
+tags: [runbook, operations]
+vault_link: runbooks/home-kinscoe-projects-public-chirp.md
+source_path: /home/kinscoe/Projects/public/chirp/RUNBOOK.md
+---
+
+> 📓 Indexed in the PKM knowledge vault at `runbooks/home-kinscoe-projects-public-chirp.md` (symlink → this file).
 # RUNBOOK.md — CHIRP Personal Fork
 
 ## Metadata
